@@ -10,6 +10,7 @@ import com.amazonaws.services.kinesisanalytics.operators.AnomalyDetector;
 import com.amazonaws.services.kinesisanalytics.operators.AnomalyJsonToTimestreamPayloadFn;
 import com.amazonaws.services.kinesisanalytics.operators.CountMeasuresWindowFunction;
 import com.amazonaws.services.kinesisanalytics.runtime.KinesisAnalyticsRuntime;
+import com.amazonaws.services.kinesisanalytics.utils.ConfigSummary;
 import com.amazonaws.services.kinesisanalytics.utils.ParameterToolUtils;
 import com.amazonaws.services.timestream.TimestreamSink;
 import com.amazonaws.services.timestream.TimestreamInitializer;
@@ -35,7 +36,9 @@ import org.apache.flink.streaming.connectors.kinesis.config.ConsumerConfigConsta
 import org.apache.flink.util.Collector;
 import org.apache.flink.util.OutputTag;
 
-import java.util.ArrayList;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -43,6 +46,8 @@ import java.util.Properties;
 import java.util.concurrent.TimeUnit;
 
 public class StreamingJob extends AnomalyDetector {
+
+	private static final Logger LOG = LoggerFactory.getLogger(StreamingJob.class);
 
 	public StreamingJob(ParameterTool parameter) {
 		super(parameter, AnomalyScoreTransformer::new);
@@ -159,24 +164,66 @@ public class StreamingJob extends AnomalyDetector {
 
 	      parameter = ParameterToolUtils.fromApplicationProperties(flinkProperties);
 	    }
-	    ArrayList<String> params = new ArrayList<String>();
-		String nl = "\n";
-		
-		params.add(nl+"InputStreamName: "+parameter.get("InputStreamName")+nl);
-		params.add("SideCSVDeliveryStreamName: "+parameter.get("SideCSVDeliveryStreamName")+nl);
-		params.add("TimeStreamRegion: "+parameter.get("TimeStreamRegion")+nl);
-		params.add("TimeStreamDbName: "+parameter.get("TimeStreamDbName")+nl);
-		params.add("TimeStreamTableName: "+parameter.get("TimeStreamTableName")+nl);
-		params.add("TimeStreamIngestBatchSize: "+parameter.get("TimeStreamIngestBatchSize")+nl);
-		params.add("KinesisRegion: "+parameter.get("KinesisRegion")+nl);
-		params.add("RcfShingleSize: "+parameter.get("RcfShingleSize")+nl);
-		params.add("RcfShingleCyclic: "+parameter.get("RcfShingleCyclic")+nl);
-		params.add("RcfNumberOfTrees: "+parameter.get("RcfNumberOfTrees")+nl);
-		params.add("RcfSampleSize: "+parameter.get("RcfSampleSize")+nl);
-		params.add("RcfLambda: "+parameter.get("RcfLambda")+nl);
-		params.add("RcfRandomSeed: "+parameter.get("RcfRandomSeed")+nl);
-		
-		System.out.println("APPLICATION PARAMETERS: "+nl+params);
+
+		String envLabel = (env instanceof LocalStreamEnvironment) ? "local" : "kda";
+
+		ConfigSummary.builder(envLabel, parameter)
+				.addParam(ConfigSummary.ParamSpec.builder("InputStreamName")
+						.defaultValue(DEFAULT_STREAM_NAME)
+						.validate(ConfigSummary::isNonBlank, "InputStreamName must not be blank")
+						.build())
+				.addParam(ConfigSummary.ParamSpec.builder("SideCSVDeliveryStreamName")
+						.defaultValue(sideOutputDeliveryStreamName)
+						.build())
+				.addParam(ConfigSummary.ParamSpec.builder("TimeStreamRegion")
+						.defaultValue("eu-central-1")
+						.build())
+				.addParam(ConfigSummary.ParamSpec.builder("TimeStreamDbName")
+						.defaultValue("kdaflink")
+						.build())
+				.addParam(ConfigSummary.ParamSpec.builder("TimeStreamTableName")
+						.defaultValue("kinesisdata1")
+						.build())
+				.addParam(ConfigSummary.ParamSpec.builder("TimeStreamIngestBatchSize")
+						.defaultValue("50")
+						.validate(ConfigSummary::isValidPositiveInt, "TimeStreamIngestBatchSize must be a positive integer")
+						.build())
+				.addParam(ConfigSummary.ParamSpec.builder("KinesisRegion")
+						.defaultValue(DEFAULT_REGION_NAME)
+						.build())
+				.addParam(ConfigSummary.ParamSpec.builder("SHARD_USE_ADAPTIVE_READS")
+						.defaultValue("false")
+						.validate(ConfigSummary::isValidBoolean, "SHARD_USE_ADAPTIVE_READS must be 'true' or 'false'")
+						.build())
+				.addParam(ConfigSummary.ParamSpec.builder("SHARD_GETRECORDS_INTERVAL_MILLIS")
+						.defaultValue("1000")
+						.validate(ConfigSummary::isValidPositiveLong, "SHARD_GETRECORDS_INTERVAL_MILLIS must be a positive long")
+						.build())
+				.addParam(ConfigSummary.ParamSpec.builder("SHARD_GETRECORDS_MAX")
+						.defaultValue("10000")
+						.validate(ConfigSummary::isValidPositiveInt, "SHARD_GETRECORDS_MAX must be a positive integer")
+						.build())
+				.addParam(ConfigSummary.ParamSpec.builder("RcfShingleSize")
+						.validate(ConfigSummary::isValidPositiveInt, "RcfShingleSize must be a positive integer")
+						.build())
+				.addParam(ConfigSummary.ParamSpec.builder("RcfShingleCyclic")
+						.validate(ConfigSummary::isValidBoolean, "RcfShingleCyclic must be 'true' or 'false'")
+						.build())
+				.addParam(ConfigSummary.ParamSpec.builder("RcfNumberOfTrees")
+						.validate(ConfigSummary::isValidPositiveInt, "RcfNumberOfTrees must be a positive integer")
+						.build())
+				.addParam(ConfigSummary.ParamSpec.builder("RcfSampleSize")
+						.validate(ConfigSummary::isValidPositiveInt, "RcfSampleSize must be a positive integer")
+						.build())
+				.addParam(ConfigSummary.ParamSpec.builder("RcfLambda")
+						.validate(ConfigSummary::isValidPositiveDouble, "RcfLambda must be a positive number")
+						.build())
+				.addParam(ConfigSummary.ParamSpec.builder("RcfRandomSeed")
+						.sensitive()
+						.validate(ConfigSummary::isValidPositiveInt, "RcfRandomSeed must be a positive integer")
+						.build())
+				.build()
+				.log();
 
 	    
 		String region = parameter.get("TimeStreamRegion", "eu-central-1").toString();
@@ -244,7 +291,7 @@ public class StreamingJob extends AnomalyDetector {
 		DataStream<String> sideStream = ((SingleOutputStreamOperator<String>) input).getSideOutput(outputTag);
 		sideStream.addSink(createFirehoseSinkFromStaticConfig(parameter)).name("FireHoseSink");
 
-		System.out.println(env.getExecutionPlan());
+		LOG.info("Execution plan: {}", env.getExecutionPlan());
 		
 		// execute program
 		env.execute("Amazon Timestream Flink Anomaly Detection Sink");

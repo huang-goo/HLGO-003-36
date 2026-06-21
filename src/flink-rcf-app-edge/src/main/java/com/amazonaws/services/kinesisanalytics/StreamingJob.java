@@ -9,6 +9,7 @@ import com.amazon.randomcutforest.runner.LineTransformer;
 import com.amazonaws.services.kinesisanalytics.operators.AnomalyDetector;
 import com.amazonaws.services.kinesisanalytics.operators.AnomalyJsonToStringPayloadFn;
 import com.amazonaws.services.kinesisanalytics.runtime.KinesisAnalyticsRuntime;
+import com.amazonaws.services.kinesisanalytics.utils.ConfigSummary;
 import com.amazonaws.services.kinesisanalytics.utils.ParameterToolUtils;
 import com.amazonaws.services.streammanager.StreamManagerSink;
 import com.amazonaws.services.streammanager.StreamManagerSource;
@@ -24,7 +25,6 @@ import org.apache.flink.streaming.api.environment.StreamExecutionEnvironment;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -99,27 +99,54 @@ public class StreamingJob extends AnomalyDetector {
 
 	      parameter = ParameterToolUtils.fromApplicationProperties(flinkProperties);
 	    }
-	    ArrayList<String> params = new ArrayList<String>();
-		String nl = "\n";
-		
-		
-		params.add(nl+"region: "+parameter.get("region")+nl);
-		params.add("ggStreamHost: "+parameter.get("ggStreamHost")+nl);
-		params.add("ggStreamPort: "+parameter.get("ggStreamPort")+nl);
-		params.add("ggSourceStreamName: "+parameter.get("ggSourceStreamName")+nl);
-		params.add("ggTargetStreamName: "+parameter.get("ggTargetStreamName")+nl);
-		params.add("ggStreamBatchSize: "+parameter.get("ggStreamBatchSize")+nl);
-		params.add("ggStreamExportKinesis: "+parameter.get("ggStreamExportKinesis")+nl);
-		
-		
-		params.add("RcfShingleSize: "+parameter.get("RcfShingleSize")+nl);
-		params.add("RcfShingleCyclic: "+parameter.get("RcfShingleCyclic")+nl);
-		params.add("RcfNumberOfTrees: "+parameter.get("RcfNumberOfTrees")+nl);
-		params.add("RcfSampleSize: "+parameter.get("RcfSampleSize")+nl);
-		params.add("RcfLambda: "+parameter.get("RcfLambda")+nl);
-		params.add("RcfRandomSeed: "+parameter.get("RcfRandomSeed")+nl);
-		
-		logger.info("APPLICATION PARAMETERS: "+nl+params);
+
+		String envLabel = (env instanceof LocalStreamEnvironment) ? "local" : "kda";
+
+		ConfigSummary.builder(envLabel, parameter)
+				.addParam(ConfigSummary.ParamSpec.builder("region")
+						.defaultValue("eu-central-1")
+						.build())
+				.addParam(ConfigSummary.ParamSpec.builder("ggStreamHost")
+						.defaultValue("gate0.local")
+						.build())
+				.addParam(ConfigSummary.ParamSpec.builder("ggStreamPort")
+						.defaultValue("8089")
+						.validate(ConfigSummary::isValidPort, "ggStreamPort must be a valid port (1-65535)")
+						.build())
+				.addParam(ConfigSummary.ParamSpec.builder("ggSourceStreamName")
+						.defaultValue("TesimSourceStream")
+						.build())
+				.addParam(ConfigSummary.ParamSpec.builder("ggTargetStreamName")
+						.defaultValue("GGTargetStream")
+						.build())
+				.addParam(ConfigSummary.ParamSpec.builder("ggStreamExportKinesis")
+						.defaultValue("tep-ingest-greengrass")
+						.build())
+				.addParam(ConfigSummary.ParamSpec.builder("ggStreamBatchSize")
+						.defaultValue("100")
+						.validate(ConfigSummary::isValidPositiveInt, "ggStreamBatchSize must be a positive integer")
+						.build())
+				.addParam(ConfigSummary.ParamSpec.builder("RcfShingleSize")
+						.validate(ConfigSummary::isValidPositiveInt, "RcfShingleSize must be a positive integer")
+						.build())
+				.addParam(ConfigSummary.ParamSpec.builder("RcfShingleCyclic")
+						.validate(ConfigSummary::isValidBoolean, "RcfShingleCyclic must be 'true' or 'false'")
+						.build())
+				.addParam(ConfigSummary.ParamSpec.builder("RcfNumberOfTrees")
+						.validate(ConfigSummary::isValidPositiveInt, "RcfNumberOfTrees must be a positive integer")
+						.build())
+				.addParam(ConfigSummary.ParamSpec.builder("RcfSampleSize")
+						.validate(ConfigSummary::isValidPositiveInt, "RcfSampleSize must be a positive integer")
+						.build())
+				.addParam(ConfigSummary.ParamSpec.builder("RcfLambda")
+						.validate(ConfigSummary::isValidPositiveDouble, "RcfLambda must be a positive number")
+						.build())
+				.addParam(ConfigSummary.ParamSpec.builder("RcfRandomSeed")
+						.sensitive()
+						.validate(ConfigSummary::isValidPositiveInt, "RcfRandomSeed must be a positive integer")
+						.build())
+				.build()
+				.log();
 
 	    
 		String region = parameter.get("region", "eu-central-1").toString();
